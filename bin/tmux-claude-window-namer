@@ -82,17 +82,18 @@ refresh_caches() {
 # refresh_caches to have been called first.
 claude_name_for_window() {
   local window_id="$1"
-  local claude_line
-  claude_line="$(tmux list-panes -t "$window_id" -F "#{pane_current_command}${tab}#{pane_title}${tab}#{pane_pid}" 2>/dev/null | grep -m1 "^claude${tab}")"
-  [[ -n "$claude_line" ]] || return 1
+  # pane_current_command can be a version number (e.g. "2.1.336") instead of
+  # "claude", so find the claude pane via the process tree.
+  local pane_title pane_pid claude_pid="" line
+  while IFS="$tab" read -r pane_title pane_pid; do
+    claude_pid="$(find_claude_pid "$pane_pid")"
+    [[ -n "$claude_pid" ]] && break
+  done < <(tmux list-panes -t "$window_id" -F "#{pane_title}${tab}#{pane_pid}" 2>/dev/null)
+  [[ -n "$claude_pid" ]] || return 1
 
-  local rest="${claude_line#*$tab}"
-  local claude_title="${rest%$tab*}"
-  local pane_pid="${rest##*$tab}"
-  local base_name="${claude_title#* }"
+  local base_name="${pane_title#* }"
 
-  local icon="" claude_pid state
-  claude_pid="$(find_claude_pid "$pane_pid")"
+  local icon="" state
   if [[ -n "$claude_pid" ]]; then
     # A pid can have several .cstatus files (e.g. after a worktree switch);
     # pid_states is sorted by timestamp, so the last match is the newest.
